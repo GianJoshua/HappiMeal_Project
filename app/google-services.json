@@ -1,0 +1,48 @@
+{
+  "project_info": {
+    "project_number": "428365287085",
+    "firebase_url": "https://happimeal-9dd25-default-rtdb.firebaseio.com",
+    "project_id": "happimeal-9dd25",
+    "storage_bucket": "happimeal-9dd25.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:428365287085:android:3f84b1cbc4e9b09f864024",
+        "android_client_info": {
+          "package_name": "com.example.happimeal"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "428365287085-ioti8tlk53e9g527qanrkisgts0occft.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.happimeal",
+            "certificate_hash": "066b269e622b4d04b3d2cf44d3e490570fbb6100"
+          }
+        },
+        {
+          "client_id": "428365287085-9rvegchmf0rdt4drnd2ie2jfdu6k26i5.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyASGRt0pBjkBWUDCGuoYDBhX4rurG2LWk8"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "428365287085-9rvegchmf0rdt4drnd2ie2jfdu6k26i5.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

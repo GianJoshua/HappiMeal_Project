@@ -343,6 +343,157 @@ object RecipeRepository {
         }.start()
     }
 
+    /** Searches for the best alternative/substitute ingredients and adapts recipe steps using LLM / AI */
+    fun fetchIngredientSubstitutes(
+        recipeName: String, 
+        missingIngredients: List<String>, 
+        originalSteps: String, 
+        callback: (SubstituteResult) -> Unit
+    ) {
+        if (missingIngredients.isEmpty()) {
+            callback(SubstituteResult("No missing ingredients!", null))
+            return
+        }
+
+        val isPollinations = llmBaseUrl.contains("pollinations")
+        val url = if (isPollinations) llmBaseUrl else "$llmBaseUrl/chat/completions"
+
+        val missingStr = missingIngredients.joinToString(", ")
+        val prompt = "The user wants to cook '$recipeName' with original steps:\n$originalSteps\n\nMissing ingredients: $missingStr.\n1. Provide bullet point substitutes or optional notes for each missing item.\n2. Provide updated step-by-step instructions adapting to these substitutes.\n\nReturn JSON in this format: {\"substitutes\": \"• [Item]:\\n  - Option 1: ...\", \"updatedSteps\": \"1. First step...\\n2. Second step...\"}"
+
+        val jsonBody = JsonObject().apply {
+            if (!isPollinations) addProperty("model", "auto")
+            addProperty("jsonMode", true)
+            add("messages", JsonArray().apply {
+                add(JsonObject().apply {
+                    addProperty("role", "system")
+                    addProperty("content", "You are HappiMeal AI Chef, expert in recipe customization and ingredient substitutes. Return ONLY valid JSON with keys 'substitutes' and 'updatedSteps'. In 'substitutes', list bulleted alternative options for missing ingredients. In 'updatedSteps', provide adjusted step-by-step instructions that mention the substitute ingredients where appropriate.")
+                })
+                add(JsonObject().apply {
+                    addProperty("role", "user")
+                    addProperty("content", prompt)
+                })
+            })
+        }
+
+        val requestBody = jsonBody.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+
+        val request = Request.Builder()
+            .url(url)
+            .addHeader("Authorization", "Bearer $llmApiKey")
+            .post(requestBody)
+            .build()
+
+        Thread {
+            try {
+                val response = client.newCall(request).execute()
+                if (response.isSuccessful) {
+                    val respString = response.body?.string() ?: ""
+                    val content = if (isPollinations) {
+                        respString.trim()
+                    } else {
+                        val root = JsonParser.parseString(respString).asJsonObject
+                        val choices = root.getAsJsonArray("choices")
+                        if (choices != null && choices.size() > 0) {
+                            choices.get(0).asJsonObject.getAsJsonObject("message").get("content").asString.trim()
+                        } else ""
+                    }
+
+                    if (content.isNotBlank()) {
+                        val cleanJson = content
+                            .removePrefix("```json")
+                            .removePrefix("```")
+                            .removeSuffix("```")
+                            .trim()
+
+                        try {
+                            val obj = JsonParser.parseString(cleanJson).asJsonObject
+                            val subs = if (obj.has("substitutes")) obj.get("substitutes").asString else cleanJson
+                            val steps = if (obj.has("updatedSteps")) obj.get("updatedSteps").asString else null
+                            callback(SubstituteResult(subs, steps))
+                            return@Thread
+                        } catch (e: Exception) {
+                            callback(SubstituteResult(cleanJson, null))
+                            return@Thread
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                // Offline or request failure
+            }
+
+            // Fallback rule-based substitutes if offline
+            val fallbackSubs = StringBuilder("Alternative Recommendations:\n\n")
+            var modifiedSteps = originalSteps
+
+            missingIngredients.forEach { item ->
+                val lower = item.lowercase()
+                fallbackSubs.append("• ").append(item).append(":\n")
+                when {
+                    lower.contains("parsley") || lower.contains("sesame") || lower.contains("spring onion") || lower.contains("green onion") || lower.contains("cilantro") || lower.contains("garnish") -> {
+                        fallbackSubs.append("  - (Optional): Skip if unavailable — recipe still tastes delicious without it!\n")
+                        fallbackSubs.append("  - Option 1: Dried herbs or fresh chopped celery leaves\n")
+                    }
+                    lower.contains("soy sauce") -> {
+                        fallbackSubs.append("  - Option 1: Tamari or Coconut Aminos\n")
+                        fallbackSubs.append("  - Option 2: Worcestershire Sauce + Pinch of Salt\n")
+                        modifiedSteps = modifiedSteps.replace("soy sauce", "Tamari / Worcestershire sauce", ignoreCase = true)
+                    }
+                    lower.contains("vinegar") -> {
+                        fallbackSubs.append("  - Option 1: Calamansi Juice or Fresh Lemon Juice\n")
+                        fallbackSubs.append("  - Option 2: White Wine or Apple Cider Vinegar\n")
+                        modifiedSteps = modifiedSteps.replace("vinegar", "calamansi / lemon juice", ignoreCase = true)
+                    }
+                    lower.contains("butter") -> {
+                        fallbackSubs.append("  - Option 1: Margarine or Coconut Oil\n")
+                        fallbackSubs.append("  - Option 2: Olive Oil or Cooking Oil\n")
+                        modifiedSteps = modifiedSteps.replace("butter", "margarine / cooking oil", ignoreCase = true)
+                    }
+                    lower.contains("milk") -> {
+                        fallbackSubs.append("  - Option 1: Evaporated Milk diluted with water\n")
+                        fallbackSubs.append("  - Option 2: Coconut Milk or Soy Milk\n")
+                        modifiedSteps = modifiedSteps.replace("milk", "evaporated / coconut milk", ignoreCase = true)
+                    }
+                    lower.contains("egg") -> {
+                        fallbackSubs.append("  - Option 1: 1/4 cup unsweetened applesauce or mashed banana\n")
+                        fallbackSubs.append("  - Option 2: 1 tbsp chia seeds + 3 tbsp water\n")
+                    }
+                    lower.contains("sugar") -> {
+                        fallbackSubs.append("  - Option 1: Honey or Maple Syrup\n")
+                        fallbackSubs.append("  - Option 2: Brown Sugar or Stevia\n")
+                        modifiedSteps = modifiedSteps.replace("sugar", "honey / brown sugar", ignoreCase = true)
+                    }
+                    lower.contains("garlic") -> {
+                        fallbackSubs.append("  - Option 1: Garlic Powder (1/8 tsp per clove)\n")
+                        fallbackSubs.append("  - Option 2: Minced Shallots or Onion\n")
+                        modifiedSteps = modifiedSteps.replace("garlic", "garlic powder / shallots", ignoreCase = true)
+                    }
+                    lower.contains("onion") -> {
+                        fallbackSubs.append("  - Option 1: Onion Powder or Green Onions\n")
+                        fallbackSubs.append("  - Option 2: Leeks or Shallots\n")
+                        modifiedSteps = modifiedSteps.replace("onion", "onion powder / shallots", ignoreCase = true)
+                    }
+                    lower.contains("tomato") -> {
+                        fallbackSubs.append("  - Option 1: Tomato Paste + Water\n")
+                        fallbackSubs.append("  - Option 2: Ketchup + dash of vinegar\n")
+                        modifiedSteps = modifiedSteps.replace("tomato", "tomato paste / ketchup", ignoreCase = true)
+                    }
+                    lower.contains("flour") -> {
+                        fallbackSubs.append("  - Option 1: Cornstarch or Rice Flour\n")
+                        fallbackSubs.append("  - Option 2: All-Purpose Wheat Flour or Tapioca Starch\n")
+                        modifiedSteps = modifiedSteps.replace("flour", "cornstarch / rice flour", ignoreCase = true)
+                    }
+                    else -> {
+                        fallbackSubs.append("  - (Optional): Non-critical item — dish still tastes great without it!\n")
+                        fallbackSubs.append("  - Option 1: Look for similar seasonings in your pantry\n")
+                    }
+                }
+                fallbackSubs.append("\n")
+            }
+            callback(SubstituteResult(fallbackSubs.toString().trim(), modifiedSteps))
+        }.start()
+    }
+
 
 
     /** Fallback: Fetches from TheMealDB public API if the LLM server is not available */
@@ -400,7 +551,7 @@ object RecipeRepository {
                 // ignore
             }
         }
-        
+
         if (onlineRecipes.isNotEmpty()) {
             updateLlmCache(onlineRecipes)
         }

@@ -3,7 +3,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/bg_cream"
+    android:background="@color/screen_bg"
     android:orientation="vertical">
 
     <com.google.android.material.appbar.MaterialToolbar
@@ -40,7 +40,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="16dp"
-                app:cardBackgroundColor="@color/white"
+                app:cardBackgroundColor="@color/card_bg"
                 app:cardCornerRadius="24dp"
                 app:cardElevation="0dp">
                 <LinearLayout
@@ -60,7 +60,7 @@
                         android:layout_width="1dp"
                         android:layout_height="16dp"
                         android:layout_marginHorizontal="24dp"
-                        android:background="#E0E0E0" />
+                        android:background="@color/divider_color" />
                     <TextView
                         android:id="@+id/tvDifficulty"
                         android:layout_width="wrap_content"
@@ -88,13 +88,13 @@
                 android:layout_marginTop="12dp"
                 android:orientation="vertical" />
 
-            <!-- Missing Ingredients -->
+            <!-- Missing Ingredients Card -->
             <androidx.cardview.widget.CardView
                 android:id="@+id/cvMissingIngredients"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="24dp"
-                app:cardBackgroundColor="@color/white"
+                app:cardBackgroundColor="@color/card_bg"
                 app:cardCornerRadius="16dp"
                 app:cardElevation="0dp">
                 <LinearLayout
@@ -116,11 +116,48 @@
                         android:layout_marginTop="8dp"
                         android:textColor="@color/text_gray"
                         android:textSize="14sp" />
+
+                    <!-- AI Substitutes Section -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/btnFindSubstitutes"
+                            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="💡 Find Alternative Ingredient"
+                            android:textColor="@color/primary_orange"
+                            app:strokeColor="@color/primary_orange"
+                            android:textSize="12sp" />
+
+                        <ProgressBar
+                            android:id="@+id/pbSubstitutesLoading"
+                            android:layout_width="20dp"
+                            android:layout_height="20dp"
+                            android:layout_marginStart="12dp"
+                            android:visibility="gone" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/tvSubstitutesResult"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:textColor="@color/text_dark"
+                        android:textSize="13sp"
+                        android:lineSpacingExtra="4dp"
+                        android:visibility="gone" />
                 </LinearLayout>
             </androidx.cardview.widget.CardView>
 
             <!-- Steps -->
             <TextView
+                android:id="@+id/tvStepsHeader"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="24dp"

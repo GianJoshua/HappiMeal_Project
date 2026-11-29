@@ -10,7 +10,6 @@
         <item name="colorSecondaryContainer">#33D97706</item>
         <!-- Change the touch ripple color to orange across the app -->
         <item name="colorControlHighlight">#33D97706</item>
-        <item name="android:windowBackground">@color/white</item>
         <!-- Button styles -->
         <item name="materialButtonStyle">@style/Widget.HappiMeal.Button</item>
     </style>

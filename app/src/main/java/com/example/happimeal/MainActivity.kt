@@ -1,14 +1,27 @@
 package com.example.happimeal
 
+import android.Manifest
+import android.animation.AnimatorSet
+import android.animation.ObjectAnimator
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.DynamicDrawableSpan
+import android.text.style.ImageSpan
 import android.view.LayoutInflater
 import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.DecelerateInterpolator
 import android.view.inputmethod.EditorInfo
 import android.widget.ArrayAdapter
 import android.widget.Button
@@ -21,13 +34,19 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.ActivityCompat
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import androidx.core.view.GravityCompat
 import androidx.drawerlayout.widget.DrawerLayout
+import com.facebook.login.LoginManager
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
 import com.google.android.material.navigation.NavigationView
+import com.google.firebase.auth.FirebaseAuth
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.label.ImageLabeling
 import com.google.mlkit.vision.label.defaults.ImageLabelerOptions
@@ -50,7 +69,7 @@ class MealAdapter(context: Context, private val items: MutableList<Match>) :
                 when {
                     pct == 100 -> Color.parseColor("#2E7D32")
                     pct >= 50 -> Color.parseColor("#EF6C00")
-                    else -> Color.parseColor("#757575")
+                    else -> ContextCompat.getColor(context, R.color.text_gray)
                 }
             )
         }
@@ -93,6 +112,24 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+        
+        createNotificationChannel()
+        requestNotificationPermission()
+
+        // Restore our state perfectly ONLY if the OS killed it to save RAM in background!
+        // If the user officially closed it by swiping, this will simply be empty.
+        savedInstanceState?.let {
+            val savedIngs = it.getStringArrayList("SAVED_INGREDIENTS")
+            if (savedIngs != null) {
+                ingredients.clear()
+                ingredients.addAll(savedIngs)
+            }
+            
+            if (ingredients.isNotEmpty()) {
+                matches.clear()
+                matches.addAll(RecipeRepository.suggest(ingredients))
+            }
+        }
 
         drawerLayout = findViewById(R.id.drawerLayout)
         // Set up TopAppBar to open drawer
@@ -122,8 +159,24 @@ class MainActivity : AppCompatActivity() {
                     overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
                 }
                 R.id.nav_logout -> {
-                    // Log out
-                    startActivity(Intent(this, LoginActivity::class.java))
+            
+                    // 1. Sign out from Firebase
+                    FirebaseAuth.getInstance().signOut()
+                    
+                    // 2. Disconnect Facebook Login Session
+                    LoginManager.getInstance().logOut()
+                    
+                    // 3. Clear our local SharedPreferences (Guest mode, saved names, local history, etc)
+                    val prefs = getSharedPreferences("HappiMealPrefs", MODE_PRIVATE)
+                    prefs.edit().remove("USERNAME").remove("EMAIL").apply()
+                    HistoryManager.clearHistory(this)
+                    
+                    // 4. Return to Login Page
+                    val intent = Intent(this, LoginActivity::class.java).apply {
+                        // Clear the entire activity stack so they can't hit the back button
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+                    }
+                    startActivity(intent)
                     overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
                     finish()
                 }
@@ -134,15 +187,13 @@ class MainActivity : AppCompatActivity() {
 
         val bottomNavigationView = findViewById<BottomNavigationView>(R.id.bottomNavigationView)
         bottomNavigationView.setOnItemSelectedListener { menuItem ->
-            spinIcon(menuItem)
             when (menuItem.itemId) {
                 R.id.bottom_nav_home -> true
                 R.id.bottom_nav_history -> {
-                    // Delay slightly to let the 0.5s spin animation play before cross-fading
-                    bottomNavigationView.postDelayed({
-                        startActivity(Intent(this, HistoryActivity::class.java))
-                        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
-                    }, 300)
+                    startActivity(Intent(this, HistoryActivity::class.java).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                    })
+                    overridePendingTransition(0, 0)
                     true
                 }
                 else -> false
@@ -254,7 +305,47 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         val bottomNavigationView = findViewById<BottomNavigationView>(R.id.bottomNavigationView)
         bottomNavigationView.selectedItemId = R.id.bottom_nav_home
+        bottomNavigationView.post {
+            spinIcon(bottomNavigationView.menu.findItem(R.id.bottom_nav_home))
+        }
+        
+        // Header logo sliding animation when returning to Home
+        val ivLogo = findViewById<ImageView>(R.id.ivHeaderLogo)
+        val tvTitle = findViewById<TextView>(R.id.tvHeaderTitle)
+
+        ivLogo.translationX = 60f
+        tvTitle.alpha = 0f
+        tvTitle.visibility = View.VISIBLE
+
+        val moveLogo = ObjectAnimator.ofFloat(ivLogo, View.TRANSLATION_X, 60f, 0f).apply {
+            duration = 600
+            interpolator = DecelerateInterpolator()
+        }
+        val fadeText = ObjectAnimator.ofFloat(tvTitle, View.ALPHA, 0f, 1f).apply {
+            duration = 600
+        }
+
+        val animatorSet = AnimatorSet()
+        animatorSet.playTogether(moveLogo, fadeText)
+        animatorSet.start()
+
         updateNavHeader()
+    }
+
+    // Explicitly lock the screen UI so that Notifications don't reset it
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        
+        // This came from a notification pulling the backgrounded app forward!
+        // We explicitly tell the list exactly what is already loaded!
+        mealAdapter.notifyDataSetChanged()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        // If Android OS puts this in the background, save our ingredients explicitly!
+        outState.putStringArrayList("SAVED_INGREDIENTS", ArrayList(ingredients))
     }
 
     private fun updateNavHeader() {
@@ -265,11 +356,23 @@ class MainActivity : AppCompatActivity() {
         val ivAvatar = headerView.findViewById<ImageView>(R.id.ivAvatar)
 
         val prefs = getSharedPreferences("HappiMealPrefs", MODE_PRIVATE)
-        tvHeaderName.text = prefs.getString("USERNAME", "Guest User")
-        tvHeaderEmail.text = prefs.getString("EMAIL", "guest@example.com")
+        val username = prefs.getString("USERNAME", "Guest") ?: "Guest"
+        val isGuest = username.contains("Guest", ignoreCase = true)
+
+        tvHeaderName.text = username
+        tvHeaderEmail.text = if (isGuest) "Not logged in" else prefs.getString("EMAIL", "guest@example.com")
+
+        // Update greeting on Main Screen
+        val tvGreeting = findViewById<TextView>(R.id.tvGreeting)
+        tvGreeting?.text = "Hello, $username!"
+
+        // Disable profile navigation if guest
+        val navMenu = navigationView.menu
+        val profileItem = navMenu.findItem(R.id.nav_profile)
+        profileItem?.isEnabled = !isGuest
 
         val avatarFile = File(filesDir, "avatar.jpg")
-        if (avatarFile.exists()) {
+        if (!isGuest && avatarFile.exists()) {
             ivAvatar.setImageURI(null) // force refresh layout
             ivAvatar.setImageURI(Uri.fromFile(avatarFile))
         } else {
@@ -315,7 +418,9 @@ class MainActivity : AppCompatActivity() {
                     matches.addAll(RecipeRepository.suggest(ingredients))
                     mealAdapter.notifyDataSetChanged()
                     emptyText.text = if (matches.isEmpty()) "No meals found for these ingredients." else ""
-                    toast("✨ Found new recipes!")
+                    
+                    toast("Found ${llmRecipes.size} new recipes!")
+                    sendRecipeNotification(llmRecipes)
                 } else {
                     toast("No new recipes found online.")
                 }
@@ -323,18 +428,100 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+    private fun toast(msg: String) {
+        val span = SpannableStringBuilder("   $msg")
+        val drawable = ContextCompat.getDrawable(this, R.drawable.app_logo)
+        if (drawable != null) {
+            val size = (18 * resources.displayMetrics.density).toInt()
+            drawable.setBounds(0, 0, size, size)
+            val imageSpan = ImageSpan(drawable, DynamicDrawableSpan.ALIGN_BOTTOM)
+            span.setSpan(imageSpan, 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        Toast.makeText(this, span, Toast.LENGTH_SHORT).show()
+    }
+
+    private fun requestNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 101)
+            }
+        }
+    }
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val name = "Recipe Alerts"
+            val descriptionText = "Notifications for found recipes"
+            val importance = NotificationManager.IMPORTANCE_HIGH
+            val channel = NotificationChannel("HAPPIMEAL_RECIPES", name, importance).apply {
+                description = descriptionText
+                enableVibration(true)
+            }
+            val notificationManager = getSystemService(NotificationManager::class.java)
+            notificationManager?.createNotificationChannel(channel)
+        }
+    }
+
+    private fun sendRecipeNotification(recipes: List<Recipe>) {
+        val prefs = getSharedPreferences("HappiMealPrefs", MODE_PRIVATE)
+        val isNotifEnabled = prefs.getBoolean("NOTIFICATIONS_ENABLED", true)
+        if (!isNotifEnabled || recipes.isEmpty()) return
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                requestNotificationPermission()
+                return
+            }
+        }
+
+        val intent = Intent(this, MainActivity::class.java).apply {
+            action = Intent.ACTION_MAIN
+            addCategory(Intent.CATEGORY_LAUNCHER)
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        
+        val pendingIntent = PendingIntent.getActivity(
+            this, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+
+        val recipeNames = recipes.map { it.name }
+        val shortSummary = "Found ${recipes.size} new recipes: ${recipeNames.joinToString(", ")}"
+
+        val expandedList = StringBuilder("Found ${recipes.size} new recipes:\n")
+        recipeNames.forEach { name ->
+            expandedList.append("• ").append(name).append("\n")
+        }
+
+        val builder = NotificationCompat.Builder(this, "HAPPIMEAL_RECIPES")
+            .setSmallIcon(R.drawable.ic_food)
+            .setContentTitle("HappiMeal")
+            .setContentText(shortSummary)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(expandedList.toString().trim()))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setDefaults(NotificationCompat.DEFAULT_ALL)
+            .setContentIntent(pendingIntent)
+            .setAutoCancel(true)
+
+        val notificationManager = NotificationManagerCompat.from(this)
+        try {
+            notificationManager.notify(1001, builder.build())
+        } catch (e: Exception) {
+            // Missing POST_NOTIFICATIONS permission on Android 13+ or system block
+        }
+    }
 
     private fun spinIcon(item: MenuItem) {
         val nav = findViewById<BottomNavigationView>(R.id.bottomNavigationView)
-        val itemView = nav.findViewById<ViewGroup>(item.itemId)
-        for (i in 0 until (itemView?.childCount ?: 0)) {
-            val child = itemView?.getChildAt(i)
-            if (child is ImageView) {
-                // Rotate 360 degrees over 0.5 seconds
-                child.animate().rotationBy(360f).setDuration(500).start()
-                break
-            }
-        }
+        val itemView = nav.findViewById<View>(item.itemId)
+        val iconView = itemView?.findViewById<ImageView>(com.google.android.material.R.id.navigation_bar_item_icon_view)
+        
+        // Cancel any ongoing animation and reset rotation to perfectly flat
+        iconView?.animate()?.cancel()
+        iconView?.rotation = 0f
+        
+        // Animate a full 360-degree rotation and ensure it snaps back to 0 at the end
+        iconView?.animate()?.rotation(360f)?.setDuration(500)?.withEndAction {
+            iconView.rotation = 0f
+        }?.start()
     }
 }

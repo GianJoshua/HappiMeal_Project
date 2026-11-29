@@ -11,3 +11,8 @@ data class Recipe(
 data class Match(val recipe: Recipe, val have: List<String>, val missing: List<String>) {
     val ratio: Float get() = have.size.toFloat() / (have.size + missing.size)
 }
+
+data class SubstituteResult(
+    val substitutesText: String,
+    val updatedSteps: String? = null
+)
