@@ -8,7 +8,7 @@ Features include:
 2. 🤖 AI Recipe Generation & Ingredient Substitutes 
 3. ☁️ Cloud History Sync (Firebase Realtime Database)
 4. 🌗 Dynamic Light & Dark Mode
-5. 🔐 Authentication (Google, Facebook, Email/Password, Phone OTP, and Guest Mode)
+5. 🔐 Authentication (Google, Facebook, Email/Password, and Guest Mode)
 
 ## Setup Instructions
 
@@ -41,7 +41,6 @@ To easily test the application without going through the SMS verification or Soc
 If you wish to test Cloud History Syncing and Profile features, you can use this test account:
 1. Email: testuser@happimeal.com
 2. Password: Password123!
-(Note: Please ensure this account is created in your Firebase Auth console for the reviewer to use).
 
 ## Known Issues
 1. Camera Scanner on Emulator: The camera ingredient scanner feature requires a physical device to function correctly. Standard Android Emulators may show a checkerboard or blank screen instead of a real camera feed.
