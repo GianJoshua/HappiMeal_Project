@@ -1,6 +1,5 @@
 <resources>
     <string name="app_name">HappiMeal</string>
-    <string name="main_title">🍳 HappiMeal</string>
     <string name="splash_ready">Are you ready to cook?</string>
     <string name="default_web_client_id">428365287085-ioti8tlk53e9g527qanrkisgts0occft.apps.googleusercontent.com</string>
     <string name="facebook_app_id">2144900426126785</string>
